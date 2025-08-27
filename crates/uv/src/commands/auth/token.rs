@@ -2,6 +2,7 @@ use std::fmt::Write;
 
 use anyhow::{Context, Result, bail};
 
+use uv_auth::Credentials;
 use uv_configuration::{KeyringProviderType, Service};
 
 use crate::{Printer, commands::ExitStatus};
@@ -13,11 +14,7 @@ pub(crate) async fn token(
     keyring_provider: Option<KeyringProviderType>,
     printer: Printer,
 ) -> Result<ExitStatus> {
-    let name = if username.is_some() {
-        "password"
-    } else {
-        "token"
-    };
+    let url = service.url();
 
     // Determine the keyring provider to use
     let Some(keyring_provider) = &keyring_provider else {
@@ -27,14 +24,35 @@ pub(crate) async fn token(
         bail!("Cannot retrieve credentials with `keyring-provider = {keyring_provider}`");
     };
 
-    let url = service.url();
-    let display_url = username
-        .as_ref()
-        .map(|username| format!("{username}@{url}"))
-        .unwrap_or_else(|| url.to_string());
+    // Extract credentials from URL if present
+    let url_credentials = Credentials::from_url(url);
+    let url_username = url_credentials.as_ref().and_then(|c| c.username());
+
+    let username = match (username, url_username) {
+        (Some(cli), Some(url)) => {
+            bail!(
+                "Cannot specify a username both via the URL and CLI; found `--username {cli}` and `{url}`"
+            );
+        }
+        (Some(cli), None) => cli,
+        (None, Some(url)) => url.to_string(),
+        (None, None) => "__token__".to_string(),
+    };
+
+    let name = if username != "__token__" {
+        "password"
+    } else {
+        "token"
+    };
+
+    let display_url = if username == "__token__" {
+        url.without_credentials().to_string()
+    } else {
+        format!("{username}@{}", url.without_credentials())
+    };
 
     let credentials = provider
-        .fetch(url, Some(username.as_deref().unwrap_or("__token__")))
+        .fetch(url, Some(&username))
         .await
         .with_context(|| format!("Failed to fetch credentials for {display_url}"))?;
 
