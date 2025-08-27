@@ -393,7 +393,7 @@ pub(crate) async fn add(
             settings.resolver.index_locations.cache_index_credentials();
 
             // Initialize the registry client.
-            let client = RegistryClientBuilder::try_from(client_builder.clone())?
+            let client = RegistryClientBuilder::new(client_builder.clone(), cache.clone())
                 .index_locations(&settings.resolver.index_locations)
                 .index_strategy(settings.resolver.index_strategy)
                 .markers(target.interpreter().markers())
