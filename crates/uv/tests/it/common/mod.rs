@@ -1061,6 +1061,7 @@ impl TestContext {
     pub fn publish(&self) -> Command {
         let mut command = Self::new_command();
         command.arg("publish");
+        self.add_shared_options(&mut command, false);
         command
     }
 
