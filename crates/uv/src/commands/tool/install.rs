@@ -39,7 +39,7 @@ use crate::commands::tool::common::{
 use crate::commands::tool::{Target, ToolRequest};
 use crate::commands::{diagnostics, reporters::PythonDownloadReporter};
 use crate::printer::Printer;
-use crate::settings::{NetworkSettings, ResolverInstallerSettings, ResolverSettings};
+use crate::settings::{ResolverInstallerSettings, ResolverSettings};
 
 /// Install a tool.
 #[allow(clippy::fn_params_excessive_bools)]
@@ -57,7 +57,7 @@ pub(crate) async fn install(
     force: bool,
     options: ResolverInstallerOptions,
     settings: ResolverInstallerSettings,
-    network_settings: NetworkSettings,
+    client_builder: BaseClientBuilder<'_>,
     python_preference: PythonPreference,
     python_downloads: PythonDownloads,
     installer_metadata: bool,
@@ -66,12 +66,6 @@ pub(crate) async fn install(
     printer: Printer,
     preview: Preview,
 ) -> Result<ExitStatus> {
-    let client_builder = BaseClientBuilder::new()
-        .retries_from_env()?
-        .connectivity(network_settings.connectivity)
-        .native_tls(network_settings.native_tls)
-        .allow_insecure_host(network_settings.allow_insecure_host.clone());
-
     let reporter = PythonDownloadReporter::single(printer);
 
     let python_request = python.as_deref().map(PythonRequest::parse);
@@ -97,12 +91,6 @@ pub(crate) async fn install(
     // Initialize any shared state.
     let state = PlatformState::default();
     let workspace_cache = WorkspaceCache::default();
-
-    let client_builder = BaseClientBuilder::new()
-        .retries_from_env()?
-        .connectivity(network_settings.connectivity)
-        .native_tls(network_settings.native_tls)
-        .allow_insecure_host(network_settings.allow_insecure_host.clone());
 
     // Parse the input requirement.
     let request = ToolRequest::parse(&package, from.as_deref())?;
@@ -148,7 +136,7 @@ pub(crate) async fn install(
                 requirement,
                 &interpreter,
                 &settings,
-                &network_settings,
+                &client_builder,
                 &state,
                 concurrency,
                 &cache,
@@ -273,7 +261,7 @@ pub(crate) async fn install(
                 spec.requirements.clone(),
                 &interpreter,
                 &settings,
-                &network_settings,
+                &client_builder,
                 &state,
                 concurrency,
                 &cache,
@@ -298,7 +286,7 @@ pub(crate) async fn install(
         spec.overrides,
         &interpreter,
         &settings,
-        &network_settings,
+        &client_builder,
         &state,
         concurrency,
         &cache,
@@ -442,7 +430,7 @@ pub(crate) async fn install(
             Constraints::from_requirements(build_constraints.iter().cloned()),
             ExtraBuildRequires::default(),
             &settings,
-            &network_settings,
+            &client_builder,
             &state,
             Box::new(DefaultResolveLogger),
             Box::new(DefaultInstallLogger),
@@ -458,9 +446,11 @@ pub(crate) async fn install(
         {
             Ok(update) => update.into_environment(),
             Err(ProjectError::Operation(err)) => {
-                return diagnostics::OperationDiagnostic::native_tls(network_settings.native_tls)
-                    .report(err)
-                    .map_or(Ok(ExitStatus::Failure), |err| Err(err.into()));
+                return diagnostics::OperationDiagnostic::native_tls(
+                    client_builder.is_native_tls(),
+                )
+                .report(err)
+                .map_or(Ok(ExitStatus::Failure), |err| Err(err.into()));
             }
             Err(err) => return Err(err.into()),
         };
@@ -482,7 +472,7 @@ pub(crate) async fn install(
             &interpreter,
             Constraints::from_requirements(build_constraints.iter().cloned()),
             &settings.resolver,
-            &network_settings,
+            &client_builder,
             &state,
             Box::new(DefaultResolveLogger),
             concurrency,
@@ -519,7 +509,7 @@ pub(crate) async fn install(
                     .ok()
                     .flatten() else {
                         return diagnostics::OperationDiagnostic::native_tls(
-                            network_settings.native_tls,
+                            client_builder.is_native_tls(),
                         )
                         .report(err)
                         .map_or(Ok(ExitStatus::Failure), |err| Err(err.into()));
@@ -536,7 +526,7 @@ pub(crate) async fn install(
                         &interpreter,
                         Constraints::from_requirements(build_constraints.iter().cloned()),
                         &settings.resolver,
-                        &network_settings,
+                        &client_builder,
                         &state,
                         Box::new(DefaultResolveLogger),
                         concurrency,
@@ -549,7 +539,7 @@ pub(crate) async fn install(
                         Ok(resolution) => (resolution, interpreter),
                         Err(ProjectError::Operation(err)) => {
                             return diagnostics::OperationDiagnostic::native_tls(
-                                network_settings.native_tls,
+                                client_builder.is_native_tls(),
                             )
                             .report(err)
                             .map_or(Ok(ExitStatus::Failure), |err| Err(err.into()));
@@ -576,7 +566,7 @@ pub(crate) async fn install(
             Modifications::Exact,
             Constraints::from_requirements(build_constraints.iter().cloned()),
             (&settings).into(),
-            &network_settings,
+            &client_builder,
             &state,
             Box::new(DefaultInstallLogger),
             installer_metadata,
@@ -593,9 +583,11 @@ pub(crate) async fn install(
         }) {
             Ok(environment) => environment,
             Err(ProjectError::Operation(err)) => {
-                return diagnostics::OperationDiagnostic::native_tls(network_settings.native_tls)
-                    .report(err)
-                    .map_or(Ok(ExitStatus::Failure), |err| Err(err.into()));
+                return diagnostics::OperationDiagnostic::native_tls(
+                    client_builder.is_native_tls(),
+                )
+                .report(err)
+                .map_or(Ok(ExitStatus::Failure), |err| Err(err.into()));
             }
             Err(err) => return Err(err.into()),
         }
